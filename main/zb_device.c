@@ -188,53 +188,10 @@ zb_device_t register_component(int gpio, zb_device_type_t type, const char *name
     device->gpio = (gpio < 0) ? GPIO_NUM_NC : (gpio_num_t)gpio;
     device->state = false;
     device->value = 0;
+    device->handle = NULL;  /* Will be set when Zigbee starts */
     strncpy(device->name, name, sizeof(device->name) - 1);
 
-    /* Map type to component library types */
-    zb_component_type_t comp_type;
-    zb_component_dir_t comp_dir;
-
-    switch (type) {
-        case ZB_SWITCH:
-            comp_type = COMPONENT_SWITCH;
-            comp_dir = COMPONENT_DIR_OUT;
-            break;
-        case ZB_TEMP_SENSOR:
-            comp_type = COMPONENT_SENSOR_TEMP;
-            comp_dir = COMPONENT_DIR_IN;
-            break;
-        case ZB_HUMIDITY_SENSOR:
-            comp_type = COMPONENT_SENSOR_HUMIDITY;
-            comp_dir = COMPONENT_DIR_IN;
-            break;
-        case ZB_INT_SENSOR:
-            comp_type = COMPONENT_SENSOR_INT;
-            comp_dir = COMPONENT_DIR_IN;
-            break;
-        case ZB_BINARY_SENSOR:
-            comp_type = COMPONENT_SENSOR_BINARY;
-            comp_dir = COMPONENT_DIR_IN;
-            break;
-        default:
-            ESP_LOGE(TAG, "Unknown device type");
-            return NULL;
-    }
-
-    /* Register with component library */
-    device->handle = zb_component_register(comp_dir, device->gpio, comp_type, name);
-
-    if (!device->handle) {
-        ESP_LOGE(TAG, "Failed to register component '%s'", name);
-        g_state.num_devices--;
-        return NULL;
-    }
-
-    /* Set callback for output components */
-    if (comp_dir == COMPONENT_DIR_OUT) {
-        zb_component_set_state_callback(device->handle, component_state_changed, device);
-    }
-
-    ESP_LOGI(TAG, "Registered device '%s' (GPIO %d)", name, gpio);
+    ESP_LOGI(TAG, "Registered device '%s' (GPIO %d, type %d)", name, gpio, type);
     return device;
 }
 
@@ -335,6 +292,56 @@ void start_zigbee(void) {
 
     /* Initialize component library */
     ESP_ERROR_CHECK(zb_component_lib_init());
+
+    /* Now register all devices with the Zigbee library */
+    for (int i = 0; i < g_state.num_devices; i++) {
+        zb_device_t device = &g_state.devices[i];
+
+        /* Map type to component library types */
+        zb_component_type_t comp_type;
+        zb_component_dir_t comp_dir;
+
+        switch (device->type) {
+            case ZB_SWITCH:
+                comp_type = COMPONENT_SWITCH;
+                comp_dir = COMPONENT_DIR_OUT;
+                break;
+            case ZB_TEMP_SENSOR:
+                comp_type = COMPONENT_SENSOR_TEMP;
+                comp_dir = COMPONENT_DIR_IN;
+                break;
+            case ZB_HUMIDITY_SENSOR:
+                comp_type = COMPONENT_SENSOR_HUMIDITY;
+                comp_dir = COMPONENT_DIR_IN;
+                break;
+            case ZB_INT_SENSOR:
+                comp_type = COMPONENT_SENSOR_INT;
+                comp_dir = COMPONENT_DIR_IN;
+                break;
+            case ZB_BINARY_SENSOR:
+                comp_type = COMPONENT_SENSOR_BINARY;
+                comp_dir = COMPONENT_DIR_IN;
+                break;
+            default:
+                ESP_LOGE(TAG, "Unknown device type %d", device->type);
+                continue;
+        }
+
+        /* Register with component library */
+        device->handle = zb_component_register(comp_dir, device->gpio, comp_type, device->name);
+
+        if (!device->handle) {
+            ESP_LOGE(TAG, "Failed to register component '%s'", device->name);
+            continue;
+        }
+
+        /* Set callback for output components */
+        if (comp_dir == COMPONENT_DIR_OUT) {
+            zb_component_set_state_callback(device->handle, component_state_changed, device);
+        }
+
+        ESP_LOGI(TAG, "✓ Zigbee registered: '%s'", device->name);
+    }
 
     /* Start Zigbee stack */
     ESP_LOGI(TAG, "Make sure your Zigbee coordinator is in pairing mode!");

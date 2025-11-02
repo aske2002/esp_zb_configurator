@@ -218,8 +218,8 @@ static esp_zb_cluster_list_t *create_clusters_for_component(zb_component_t *comp
             /* Temperature measurement cluster */
             esp_zb_temperature_meas_cluster_cfg_t temp_cfg = {
                 .measured_value = ESP_ZB_ZCL_TEMP_MEASUREMENT_MEASURED_VALUE_DEFAULT,
-                .min_value = ESP_ZB_ZCL_TEMP_MEASUREMENT_MIN_VALUE_DEFAULT,
-                .max_value = ESP_ZB_ZCL_TEMP_MEASUREMENT_MAX_VALUE_DEFAULT,
+                .min_value = ESP_ZB_ZCL_TEMP_MEASUREMENT_MIN_MEASURED_VALUE_DEFAULT,
+                .max_value = ESP_ZB_ZCL_TEMP_MEASUREMENT_MAX_MEASURED_VALUE_DEFAULT,
             };
             esp_zb_cluster_list_add_temperature_meas_cluster(cluster_list,
                 esp_zb_temperature_meas_cluster_create(&temp_cfg), ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
@@ -230,9 +230,9 @@ static esp_zb_cluster_list_t *create_clusters_for_component(zb_component_t *comp
         case COMPONENT_SENSOR_HUMIDITY: {
             /* Humidity measurement cluster */
             esp_zb_humidity_meas_cluster_cfg_t humidity_cfg = {
-                .measured_value = ESP_ZB_ZCL_HUMIDITY_MEASUREMENT_MEASURED_VALUE_DEFAULT_VALUE,
-                .min_value = ESP_ZB_ZCL_HUMIDITY_MEASUREMENT_MIN_VALUE_DEFAULT_VALUE,
-                .max_value = ESP_ZB_ZCL_HUMIDITY_MEASUREMENT_MAX_VALUE_DEFAULT_VALUE,
+                .measured_value = ESP_ZB_ZCL_REL_HUMIDITY_MEASUREMENT_MEASURED_VALUE_DEFAULT,
+                .min_value = ESP_ZB_ZCL_REL_HUMIDITY_MEASUREMENT_MIN_MEASURED_VALUE_DEFAULT,
+                .max_value = ESP_ZB_ZCL_REL_HUMIDITY_MEASUREMENT_MAX_MEASURED_VALUE_DEFAULT,
             };
             esp_zb_cluster_list_add_humidity_meas_cluster(cluster_list,
                 esp_zb_humidity_meas_cluster_create(&humidity_cfg), ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
@@ -246,7 +246,7 @@ static esp_zb_cluster_list_t *create_clusters_for_component(zb_component_t *comp
             esp_zb_analog_input_cluster_cfg_t analog_cfg = {
                 .present_value = 0.0f,
                 .out_of_service = ESP_ZB_ZCL_ANALOG_INPUT_OUT_OF_SERVICE_DEFAULT_VALUE,
-                .status_flags = ESP_ZB_ZCL_ANALOG_INPUT_STATUS_FLAGS_DEFAULT_VALUE,
+                .status_flags = ESP_ZB_ZCL_ANALOG_INPUT_STATUS_FLAG_DEFAULT_VALUE,
             };
             esp_zb_cluster_list_add_analog_input_cluster(cluster_list,
                 esp_zb_analog_input_cluster_create(&analog_cfg), ESP_ZB_ZCL_CLUSTER_SERVER_ROLE);
@@ -433,8 +433,8 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t callback_id,
     return ret;
 }
 
-/* Zigbee signal handler */
-static void zb_signal_handler(esp_zb_app_signal_t *signal_struct)
+/* Zigbee signal handler - required by esp-zigbee-lib */
+void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 {
     uint32_t *p_sg_p = signal_struct->p_app_signal;
     esp_err_t err_status = signal_struct->esp_err_status;

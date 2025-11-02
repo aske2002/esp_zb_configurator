@@ -19,6 +19,12 @@ static temperature_sensor_handle_t temp_sensor_hw = NULL;
 static void temp_sensor_task(void *pvParameters) {
     zb_device_t temp_sensor = (zb_device_t)pvParameters;
 
+    /* Wait for Zigbee stack to be ready (device to join network) */
+    ESP_LOGI(TAG, "Temperature sensor task waiting for Zigbee to join...");
+    vTaskDelay(pdMS_TO_TICKS(10000));  /* Wait 10 seconds for network join */
+
+    ESP_LOGI(TAG, "Temperature sensor task starting...");
+
     while (1) {
         float temp_celsius = 0;
 

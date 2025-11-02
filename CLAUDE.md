@@ -4,9 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an ESP-IDF Zigbee project for ESP32 devices that implements a Zigbee Window Covering (curtain) device. The project name is **GardinESP32_V2** and supports ESP32-C6 and other ESP32 variants with Zigbee capabilities.
+This is an ESP-IDF Zigbee project for ESP32 devices. The project name is **GardinESP32_V2** and supports ESP32-C6 and other ESP32 variants with Zigbee capabilities.
 
-The project implements a motorized curtain controller using a stepper motor (controlled via ULN2003 driver pins IN1-IN4) with limit switches for open/close positions, all controlled via Zigbee Home Automation protocol.
+The project includes:
+1. **Zigbee Component Library** (`extra_components/zb_component_lib/`) - A high-level library for easily creating multi-sensor/actuator Zigbee devices with simple API
+2. **Legacy implementations** - Original window covering (curtain) controller examples for reference
+
+**The component library is the recommended approach** for new devices as it provides a simple, declarative API for registering switches, sensors, and other components.
+
+## Quick Start
+
+To configure a new device:
+1. Edit `main/device_config.h` to define your components
+2. Build and flash: `idf.py build flash monitor`
+3. Pair with Home Assistant
+
+See `QUICKSTART.md` for detailed examples.
 
 ## Build System and Commands
 
@@ -53,87 +66,102 @@ idf.py partition-table
 
 ## Architecture
 
-### Dual Implementation Structure
+### Component Library (Recommended)
 
-The project contains TWO separate complete implementations in `main/`:
+The **Zigbee Component Library** (`extra_components/zb_component_lib/`) provides a high-level API for creating Zigbee devices. See full documentation in `extra_components/zb_component_lib/README.md`.
 
-1. **esp_zigbee_gateway.c** - Window Covering (curtain) device implementation (this is the active implementation based on CMakeLists.txt)
-2. **esp_zigbee_switch.c** - Identical copy/alternative implementation
+**Quick Example:**
+```c
+void app_main(void) {
+    zb_component_lib_init();
 
-Both files are compiled but only the gateway implementation appears to be the primary one. They share the header `esp_zigbee_gateway.h`.
+    // Register components with simple API
+    zb_component_register(COMPONENT_DIR_OUT, GPIO_NUM_2,
+                         COMPONENT_SWITCH, "Living Room Light");
+    zb_component_register(COMPONENT_DIR_IN, GPIO_NUM_NC,
+                         COMPONENT_SENSOR_TEMP, "Temperature");
+
+    zb_component_start();  // Start Zigbee stack
+}
+```
+
+**Key Features:**
+- Each component gets a separate Zigbee endpoint (starting from 10)
+- Automatic GPIO configuration based on direction (IN/OUT)
+- Automatic Zigbee cluster creation (On/Off, Temperature, Humidity, etc.)
+- State change callbacks for output components
+- Sensor value updates with automatic reporting
+
+**Supported Component Types:**
+- `COMPONENT_SWITCH`: On/Off switch/light (HA On/Off cluster)
+- `COMPONENT_SENSOR_TEMP`: Temperature sensor (HA Temperature Measurement cluster, values in 0.01°C)
+- `COMPONENT_SENSOR_HUMIDITY`: Humidity sensor (HA Humidity Measurement cluster, values in 0.01%)
+- `COMPONENT_SENSOR_INT`: Generic integer sensor (Analog Input cluster)
+- `COMPONENT_SENSOR_BINARY`: Binary sensor (Analog Input cluster, 0 or 1)
+
+**Implementation Files:**
+- `include/zb_component_lib.h`: Public API
+- `src/zb_component_lib.c`: Core implementation (~600 lines)
+- `main/example_app.c`: Example application using the library
 
 ### Core Components
 
 **Main Application** (`main/`):
-- `esp_zigbee_gateway.c`: Main Zigbee end device implementation
-  - Motor control logic for stepper motor (4-step sequence)
-  - Zigbee Window Covering cluster implementation
-  - Limit switch handling (GPIO 7 = open, GPIO 8 = close)
-  - Zigbee action handlers for UP/DOWN/STOP commands
-  - Entry point: `app_main()` at line 448
-- `esp_zigbee_gateway.h`: Configuration defines and macros
-  - Zigbee endpoint: 10
-  - Device role: ESP_ZB_DEVICE_TYPE_ED (End Device)
-  - Manufacturer: "AskeKoed"
+- `example_app.c`: Example application demonstrating the component library
+  - Shows how to register switches and sensors
+  - Includes sensor update task example
+  - Demonstrates state change callbacks
 
-**Custom Component Drivers** (`extra_components/`):
-- `temp_sensor_driver/`: Temperature sensor abstraction (legacy/unused in current implementation)
-- `switch_driver/`: GPIO switch/button handling utilities (legacy/unused in current implementation)
+**Component Library** (`extra_components/zb_component_lib/`):
+- `include/zb_component_lib.h`: Public API header
+- `src/zb_component_lib.c`: Core implementation
+- `idf_component.yml`: Component dependencies
+- `README.md`: Detailed API documentation
 
 **Managed Dependencies** (`managed_components/`):
 - `espressif__esp-zboss-lib`: Zigbee ZBOSS stack (~1.6.0)
 - `espressif__esp-zigbee-lib`: ESP Zigbee library (~1.6.0)
-- `protocol_examples_common`: ESP-IDF WiFi/network examples (from IDF_PATH)
 
-**Dependencies** (`main/idf_component.yml`):
+**Dependencies**:
 - Requires ESP-IDF >= 5.0.0
 - Uses IDF component manager for Zigbee libraries
 
-### Zigbee Device Architecture
+### Component Library Architecture
 
-The device is configured as a Zigbee End Device (ZED) implementing:
-- **Profile**: Home Automation (HA)
-- **Device Type**: Window Covering (Curtain)
-- **Endpoint**: 10
-- **Key Clusters**:
-  - Basic (manufacturer/model info)
-  - Identify
-  - Groups
-  - Scenes
-  - Window Covering (lift percentage, operational status)
+**Registration Flow:**
+1. Call `zb_component_lib_init()` - Initializes NVS and library state
+2. Call `zb_component_register()` for each component - Stores component config, auto-configures GPIO
+3. Call `zb_component_start()` - Creates Zigbee task, builds endpoints, starts stack
 
-### Motor Control Flow
+**Runtime Flow:**
+1. Library creates one endpoint per component (starting at endpoint 10)
+2. Each endpoint gets appropriate clusters based on component type
+3. Zigbee action handler routes commands to correct component
+4. State changes trigger user callbacks if registered
+5. Sensor updates automatically report to coordinator
 
-1. Zigbee commands (UP/DOWN/STOP) arrive via `zb_action_handler()`
-2. Commands are processed in `ESP_ZB_CORE_WINDOW_COVERING_MOVEMENT_CB_ID` case
-3. Motor state is set (MOTOR_OPENING/MOTOR_CLOSING/MOTOR_IDLE)
-4. Dedicated `motor_task()` (FreeRTOS task) continuously runs stepper sequence
-5. Limit switches trigger position updates and stop motor
-6. Attribute reporting sends lift percentage back to Zigbee coordinator
-
-### Key Callback Handlers
-
-- `zb_action_handler()`: Main Zigbee action dispatcher
-- `zb_attribute_reporting_handler()`: Handles incoming attribute reports
-- `zb_read_attr_resp_handler()`: Processes read attribute responses
-- `zb_configure_report_resp_handler()`: Handles reporting configuration responses
-- Window covering movement handling via `ESP_ZB_CORE_WINDOW_COVERING_MOVEMENT_CB_ID`
+**Internal Structure:**
+- Max 32 components (configurable via `MAX_COMPONENTS` in source)
+- Components stored in static array with metadata (endpoint, GPIO, type, callbacks)
+- Single Zigbee action handler dispatches to component-specific handlers
+- Automatic cluster creation based on component type (On/Off, Temperature, etc.)
 
 ## Hardware Configuration
 
-### GPIO Pins
-- **IN1-IN4** (GPIO 2,3,4,6): ULN2003 stepper driver inputs
-- **LIMIT_OPEN** (GPIO 7): Open position limit switch (pull-up enabled)
-- **LIMIT_CLOSE** (GPIO 8): Close position limit switch (pull-up enabled)
+### GPIO Configuration
+The library automatically configures GPIO pins based on component direction:
+- **Output components**: Set as `GPIO_MODE_OUTPUT`, driven low/high
+- **Input components**: Set as `GPIO_MODE_INPUT` with pull-up enabled
+- **No GPIO** (`GPIO_NUM_NC`): GPIO configuration skipped (for I2C/internal sensors)
 
 ### Partition Table
 Custom partition layout in `partitions.csv`:
 - NVS: 0x9000, 24KB (Zigbee persistent storage)
 - PHY Init: 0xf000, 4KB
-- Factory App: 0x10000, 1400KB
-- zb_storage: 0x16e000, 16KB (Zigbee data)
-- zb_fct: 0x172000, 1KB (Zigbee factory)
-- rcp_fw: 0x173000, 500KB (RCP firmware for dual-chip setup)
+- Factory App: 0x10000, 1400KB (Main application)
+- zb_storage: 0x16e000, 16KB (Zigbee stack data)
+- zb_fct: 0x172000, 1KB (Zigbee factory config)
+- rcp_fw: 0x173000, 500KB (Reserved for RCP firmware if using two-SoC setup)
 
 ## Project Configuration
 
@@ -158,33 +186,74 @@ Custom partition layout in `partitions.csv`:
 - Default port: `/dev/tty.usbmodem1401` (macOS)
 - OpenOCD config: `board/esp32c6-builtin.cfg`
 
-## Code Structure Patterns
+## Component Library Patterns
 
-### Cluster Creation Pattern
-Window covering clusters are created in `curtain_clusters_create()` which sets up:
-1. Basic cluster with manufacturer/model attributes
-2. Identify, Groups, Scenes clusters
-3. Window Covering cluster with lift percentage attribute
+### Adding a New Component Type
 
-### Endpoint Registration Pattern
-1. Create cluster list via `curtain_clusters_create()`
-2. Create endpoint list via `curtain_ep_create()`
-3. Register device with `esp_zb_device_register()`
-4. Register action handlers with `esp_zb_core_action_handler_register()`
-5. Start Zigbee stack with `esp_zb_start(false)`
-6. Enter main loop with `esp_zb_stack_main_loop()`
+To add a new component type (e.g., dimmer, color light):
 
-### Attribute Reporting Pattern
-Updates to Zigbee coordinator use `esp_zb_zcl_report_attr_cmd_req()`:
-1. Set local attribute value via `esp_zb_zcl_set_attribute_val()`
-2. Build report command structure with endpoint, cluster, attribute ID
-3. Send report to coordinator (address 0x0000, endpoint 1)
+1. **Add enum to header** (`zb_component_lib.h`):
+   ```c
+   typedef enum {
+       ...
+       COMPONENT_DIMMER,  // New type
+   } zb_component_type_t;
+   ```
+
+2. **Add cluster creation** in `create_clusters_for_component()`:
+   ```c
+   case COMPONENT_DIMMER:
+       esp_zb_level_cluster_cfg_t level_cfg = {...};
+       esp_zb_cluster_list_add_level_cluster(cluster_list, ...);
+       break;
+   ```
+
+3. **Add action handler** in `zb_action_handler()`:
+   ```c
+   case ESP_ZB_CORE_LEVEL_CONTROL_CB_ID:
+       // Handle level change commands
+       break;
+   ```
+
+4. **Add device ID mapping** in `esp_zb_task()`:
+   ```c
+   case COMPONENT_DIMMER:
+       device_id = ESP_ZB_HA_DIMMABLE_LIGHT_DEVICE_ID;
+       break;
+   ```
+
+### User Application Pattern
+
+1. Initialize library once at startup
+2. Register all components before starting
+3. Start Zigbee stack (this blocks forever)
+4. Use FreeRTOS tasks for sensor updates
+5. Use callbacks for output state changes
+
+### Cluster Creation Pattern (Internal)
+For each component, the library creates:
+1. Basic cluster (manufacturer/model info)
+2. Identify cluster (required by HA profile)
+3. Type-specific cluster (On/Off, Temperature, etc.)
+
+### Attribute Reporting Pattern (Internal)
+When `zb_component_sensor_update()` is called:
+1. Update local attribute via `esp_zb_zcl_set_attribute_val()`
+2. Build report command with endpoint, cluster, attribute ID
+3. Send to coordinator (address 0x0000, endpoint 1) via `esp_zb_zcl_report_attr_cmd_req()`
 
 ## Important Notes
 
-- This is an END DEVICE, not a coordinator/gateway despite the filename `esp_zigbee_gateway.c`
-- The README.md describes a gateway setup with RCP, but the actual code implements a curtain end device
-- Two limit switches are required for proper operation (must reach either limit to know position)
-- Initial lift percentage is set to 0xFF (unknown) until a limit switch is triggered
-- Motor uses 4-step full-step sequence with 20ms delay between steps
-- WiFi/network examples are included but not actively used in curtain implementation
+### Component Library
+- **Maximum components**: 32 per device (configurable via `MAX_COMPONENTS` in `zb_component_lib.c`)
+- **Device role**: All devices are End Devices (ZED), not routers or coordinators
+- **Endpoint allocation**: Starts at 10, increments for each component (10, 11, 12...)
+- **GPIO auto-configuration**: Automatic based on component direction and type
+- **Sensor value formats**:
+  - Temperature: 0.01°C units (2150 = 21.50°C)
+  - Humidity: 0.01% units (4500 = 45.00%)
+  - Integer: Raw int32_t value
+  - Binary: 0 or 1
+- **State callbacks**: Only triggered for output components when Zigbee commands change state
+- **Thread safety**: Library is not thread-safe; call functions from same task or use mutex
+- **Naming**: Component names appear in Home Assistant and should be descriptive

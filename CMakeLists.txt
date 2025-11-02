@@ -5,8 +5,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 set(EXTRA_COMPONENT_DIRS
-    ${CMAKE_CURRENT_SOURCE_DIR}/extra_components/temp_sensor_driver
-    ${CMAKE_CURRENT_SOURCE_DIR}/extra_components/switch_driver
+    ${CMAKE_CURRENT_SOURCE_DIR}/extra_components/zb_component_lib
 )
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
